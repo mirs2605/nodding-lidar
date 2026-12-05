@@ -12,11 +12,35 @@ docs/MOTION_LOCALIZATION_DESIGN.md: 点群の運動補償、旋回に応じた�
 
 @section source_list ファイル一覧
 
+- hmi/index.html: ブラウザで点群、記録、センサー状態と校正候補を操作する。
+
+- @ref include/nodding_lidar/mower_state.hpp : 草刈り状態CSVの形式と値域を検証する。
+- @ref test/test_mower_state.cpp : 草刈り状態の正常値・欠損・範囲外を検証する。
+
+- @ref launch/slam/glim/slam_imu_sweep_glim_launch.py "launch/slam/glim/slam_imu_sweep_glim_launch.py"
+
+- @ref launch/slam/rtabmap/slam_imu_sweep_rtabmap_launch.py "launch/slam/rtabmap/slam_imu_sweep_rtabmap_launch.py"
+
+- @ref launch/slam/rtabmap/slam_angle_rtabmap_launch.py "launch/slam/rtabmap/slam_angle_rtabmap_launch.py"
+- @ref launch/slam/rtabmap/slam_sweep_rtabmap_launch.py "launch/slam/rtabmap/slam_sweep_rtabmap_launch.py"
+- @ref scripts/prepare_matching_cloud.py "scripts/prepare_matching_cloud.py"
+- @ref scripts/calibration_imu_core.py "scripts/calibration_imu_core.py"
+- @ref scripts/cloud_selection_core.py "scripts/cloud_selection_core.py"
+- @ref test/test_cloud_selection.py "test/test_cloud_selection.py"
+
+- @ref launch/slam/rtabmap/slam_imu_rtabmap_launch.py "launch/slam/rtabmap/slam_imu_rtabmap_launch.py"
+- @ref launch/slam/glim/slam_imu_glim_launch.py "launch/slam/glim/slam_imu_glim_launch.py"
+
+- @ref launch/sensors/lidar_imu_launch.py "launch/sensors/lidar_imu_launch.py"
+
+- include/nodding_lidar/scan_core.hpp: スキャン時刻[s]・サーボ補間[rad]・測距点の投影[m]をROS非依存で計算する。
+
+
 - @ref include/nodding_lidar/motion_window.hpp "include/nodding_lidar/motion_window.hpp"
 
 - @ref src/motion_cloud_assembler.cpp "src/motion_cloud_assembler.cpp"
 
-- @ref launch/matching_cloud_launch.py "launch/matching_cloud_launch.py"
+- @ref launch/processing/assemble_wheel_imu_cloud_launch.py "launch/processing/assemble_wheel_imu_cloud_launch.py"
 
 - @ref test/test_motion_window.cpp "test/test_motion_window.cpp"
 
@@ -26,15 +50,17 @@ docs/MOTION_LOCALIZATION_DESIGN.md: 点群の運動補償、旋回に応じた�
 
 - @ref include/nodding_lidar/pca9685.hpp "include/nodding_lidar/pca9685.hpp"
 
-- @ref launch/bringup_launch.py "launch/bringup_launch.py"
+- @ref launch/bringup/bringup_launch.py "launch/bringup/bringup_launch.py"
 
-- @ref launch/lidar_launch.py "launch/lidar_launch.py"
+- @ref launch/sensors/lidar_launch.py "launch/sensors/lidar_launch.py"
 
-- @ref launch/nav_launch.py "launch/nav_launch.py"
+- @ref launch/sensors/lidar_sweep_view_launch.py "launch/sensors/lidar_sweep_view_launch.py"
 
-- @ref launch/slam_launch.py "launch/slam_launch.py"
+- @ref launch/nav/nav_launch.py "launch/nav/nav_launch.py"
 
-- @ref launch/standalone_slam_launch.py "launch/standalone_slam_launch.py"
+- @ref launch/slam/rtabmap/slam_wheel_imu_rtabmap_launch.py "launch/slam/rtabmap/slam_wheel_imu_rtabmap_launch.py"
+
+- @ref launch/slam/rtabmap/slam_rtabmap_launch.py "launch/slam/rtabmap/slam_rtabmap_launch.py"
 
 - @ref src/laser_scan.cpp "src/laser_scan.cpp"
 
@@ -60,24 +86,29 @@ docs/MOTION_LOCALIZATION_DESIGN.md: 点群の運動補償、旋回に応じた�
  * @brief I2C経由でPCA9685のPWM出力を設定し、サーボへパルスを送る。
  */
 
-/** @file launch/bringup_launch.py
+/** @file launch/bringup/bringup_launch.py
  * @brief 機体の制御を起動し、設定に応じて首振り2D LiDARを有効にする。
  */
 
-/** @file launch/lidar_launch.py
+/** @file launch/sensors/lidar_launch.py
  * @brief LiDARドライバ、サーボ制御、点群生成、RVizのノードを起動する。
  */
 
-/** @file launch/nav_launch.py
+/** @file launch/sensors/lidar_sweep_view_launch.py
+ * @brief 実機の首振りLiDARと角度入力を起動し、片道ごとの立体点群をRVizに表示する。
+ * 折り返し間の有効な点群をbase_link座標系で /points_matching に配信する。
+ */
+
+/** @file launch/nav/nav_launch.py
  * @brief 機体の制御、EKFによる位置推定、首振り2D LiDAR、保存済み地図を使うNav2を起動する。
  */
 
-/** @file launch/slam_launch.py
+/** @file launch/slam/rtabmap/slam_wheel_imu_rtabmap_launch.py
  * @brief 機体の制御とEKFによる位置推定を起動し、首振り2D LiDARの点群でRTAB-Mapの地図を作る。
  */
 
-/** @file launch/standalone_slam_launch.py
- * @brief LiDARの点群同士を照合して移動量を求め、地図を作る。機体の制御やESP32接続は使用しない。
+/** @file launch/slam/rtabmap/slam_rtabmap_launch.py
+ * @brief LiDARの点群同士を照合して移動量を求め、静止中も首振り点群を地図へ追加する。機体の制御やESP32接続は使用しない。
  */
 
 /** @file src/laser_scan.cpp
@@ -85,11 +116,11 @@ docs/MOTION_LOCALIZATION_DESIGN.md: 点群の運動補償、旋回に応じた�
  */
 
 /** @file src/scan_to_cloud_node.cpp
- * @brief 距離スキャンを首振り角度と機体の移動に合わせて三次元点群へ変換する。
+ * @brief 距離スキャンを首振り角度と機体の移動に合わせて三次元点群へ変換する。publish_point_timeでは車体固定座標と各点の相対計測時刻[s]を出力する。
  */
 
 /** @file src/serial_angle_bridge.cpp
- * @brief Arduinoのシリアル角度データをJointStateに変換して配信する。
+ * @brief Unoの角度をJointStateに、草刈り状態をDiagnosticArrayに変換する。
  */
 
 /** @file src/servo_node.cpp
@@ -116,7 +147,7 @@ docs/MOTION_LOCALIZATION_DESIGN.md: 点群の運動補償、旋回に応じた�
  * @brief 計測時刻のTFで点群を蓄積し、照合用点群と欠測・遅延の診断を配信する。
  */
 
-/** @file launch/matching_cloud_launch.py
+/** @file launch/processing/assemble_wheel_imu_cloud_launch.py
  * @brief 実機・シミュレーション共通の点群蓄積ノードを起動する。
  */
 
@@ -130,4 +161,114 @@ docs/MOTION_LOCALIZATION_DESIGN.md: 点群の運動補償、旋回に応じた�
 
 /** @section motion_config 共通点群蓄積の設定
  * config/motion_cloud.yaml は、保持時間・旋回量・点数・出力頻度の初期値を定義する。
+ */
+
+/** @file launch/sensors/lidar_imu_launch.py
+ * @brief 首振りLiDARとMIRSのmicro-ROS経由のIMU受信、センサ取付TFを起動する。
+ */
+
+/** @file launch/slam/rtabmap/slam_imu_rtabmap_launch.py
+ * @brief ESP32の生IMUから姿勢を推定し、首振り点群とICP位置推定へ渡してRTAB-Mapの地図を作る。
+ */
+
+/** @file launch/slam/glim/slam_imu_glim_launch.py
+ * @brief IMU座標の首振り点群と生IMUでGLIMを起動する。aptの設定は変更せず一時コピーを使う。
+ */
+
+/** @section imu_slam_config IMUを使う地図生成の設定
+ * config/glim/config.json: CPU版GLIMが読む設定ファイルの選択。
+ * config/glim/config_ros.json: IMU・点群トピックとmap・odom・base_linkのTF出力。
+ * config/glim/config_sensors.json: IMU雑音と、IMU座標へ変換済みの点群に対する単位変換。
+ * config/glim/config_preprocess.json: 距離範囲[m]と点群の間引き幅[m]。
+ * config/glim/config_odometry_cpu.json: CPUによる点群照合とIMU統合の設定。
+ * config/rosdep.yaml: Ubuntu Noble・Jammyのglim_rosをaptパッケージへ対応させる定義。
+ */
+
+/** @file launch/slam/rtabmap/slam_angle_rtabmap_launch.py
+ * @brief 指定首振り角度のスキャンを選び、IMUなしのフレーム間ICPとRTAB-Mapを起動する。
+ */
+
+/** @file launch/slam/rtabmap/slam_sweep_rtabmap_launch.py
+ * @brief 首振り片道の立体点群を作り、IMUなしのフレーム間ICPとRTAB-Mapを起動する。
+ */
+
+/** @file scripts/prepare_matching_cloud.py
+ * @brief 単発点群と首振り指令角を受け、角度選択または片道蓄積した照合点群を出力する。
+ */
+
+/** @file scripts/cloud_selection_core.py
+ * @brief ROSに依存せず角度通過と片道区間の境界を判定する。
+ */
+
+/** @file test/test_cloud_selection.py
+ * @brief 角度通過の重複排除、逆方向、欠測後の不完全区間と折返しノイズを検証する。
+ */
+
+/** @section comparison_view 比較用表示設定
+ * rviz/rtabmap_matching.rviz は、照合に採用した/points_matchingとRTAB-Mapの地図を表示する。
+ */
+
+/** @file launch/slam/rtabmap/slam_imu_sweep_rtabmap_launch.py
+ * @brief IMU姿勢と首振り片道分の蓄積点群をICPへ渡し、RTAB-Mapの地図生成を起動する。蓄積中の車体移動は補正しない。
+ */
+
+/** @file launch/slam/glim/slam_imu_sweep_glim_launch.py
+ * @brief 首振り片道分をimu_link座標で蓄積して生IMUとGLIMへ渡す。既定は車体移動補正なし、deskew=trueで各点の相対時刻[s]を渡す。
+ */
+
+/** @section glim_visualization GLIMの推定結果の表示
+ * rviz/glim.rviz: map座標でGLIMの推定点群（3 s保持）、位置・姿勢の矢印、地図全体を表示する。
+ * 単発・片道GLIM launchはenable_rviz=trueを既定とし、rviz_configで設定ファイルを選べる。
+ * 地図全体は低頻度更新で、推定点群・位置姿勢はGLIMが結果を配信するたび更新する。
+ */
+
+/** @section servo_time_alignment 首振り角の時刻調整
+ * scan_to_cloudのservo_time_offset_s [s]は各ビーム時刻への加算値で、サーボ角の補間だけに使う。
+ * 負なら過去の角度を参照する。点群・IMUのstampは変更しない。
+ * GLIM launchはservo_time_offset_sとreverse_time_orderをセンサlaunchへ渡す。既定は0 sとfalse。
+ */
+
+/** @section mower_serial 草刈りとの共有USB通信
+ * src/serial_angle_bridge.cppは指令角CSVと草刈り状態を同じUSBポートから受信する。
+ * 可変抵抗で出力を決めるUnoはP行、ROS指令に対応したUnoはM行を送る。
+ * 可変抵抗ADC・出力設定・指令元・待機状態を/md10c/stateのDiagnosticArrayへ配信する。
+ * forward_mower_commandsを有効にすると、ROS指令に対応したUnoへ指令を50 ms周期で転送する。
+ * stampはPC受信時刻。PWM設定値は波形・電流・回転数の実測値ではなく、未受信時は再配信しない。
+ */
+
+/** @file scripts/hmi_server.py
+ * @brief センサ状態と点群のHTTP表示、rosbag2記録、保存済み点群の再表示を提供する。
+ */
+/** @file scripts/calibration_core.py
+ * @brief 保存したスキャンと首振り角から静止時の点群を再投影する。
+ */
+/** @file launch/sensors/hmi_launch.py
+ * @brief 既存のセンサトピックに接続するローカル画面を起動する。
+ */
+/** @section hmi_file 計測画面
+ * hmi/index.html: ブラウザーで状態、点群、記録と校正を操作する。
+ */
+
+/** @file scripts/calibration_imu_core.py
+ * @brief IMU静止区間の検証と6面加速度補正候補を計算する。
+ */
+
+/** @file scripts/calibration_core.py
+ * @brief 校正値の検証と保存、静止撮影の生スキャンからの再投影と壁の往復差を求める。
+ */
+
+/** @file test/test_hmi_record.py
+ * @brief 記録点群の保存とセッションへのアクセス制限を検証する。
+ */
+
+/** @file scripts/imu_calibration_node.py
+ * @brief 生IMUを購読し、校正ファイルに基づき補正済みIMUを別トピックへ配信する。
+ */
+/** @file test/test_imu_calibration.py
+ * @brief IMUのバイアス・感度補正と共分散の変換を検証する。
+ */
+
+/** @page hmi_ui_test HMI画面の操作試験
+ * test/test_hmi_ui.js は模擬センサと記録APIを使い、保存後の表示、往復撮影と校正操作を確認する。
+ * @verbinclude test/test_hmi_ui.js
  */

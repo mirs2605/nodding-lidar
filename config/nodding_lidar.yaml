@@ -5,6 +5,7 @@ serial_angle_bridge:
     serial_port: /dev/ttyACM0
     state_topic: /servo_state
     joint_name: nodding_joint
+    forward_mower_commands: false  # trueはROS指令に対応したUno用
 
     # Uno sends absolute servo positions in degrees. ROS angles are relative to this center.
     center_angle_deg: 90.0     # 【要確認】サーボの水平位置
@@ -35,5 +36,8 @@ scan_to_cloud:
 
     default_scan_time: 0.1     # S1の /scan の scan_time が0のときの代用値 [秒]
     stamp_is_scan_end: false   # 【要確認】header.stamp がスキャン終了時刻なら true
+    # 角度照会時刻 = 各ビーム時刻 + offset [s]。負なら過去の首振り角を参照する。
+    # 車体・IMUの計測stampは変えない。機構の遅れは実測して設定する。
+    servo_time_offset_s: 0.0
     reverse_time_order: false  # 【要確認】配列の向きと時刻の進む向きが逆なら true
     reliable_output: true

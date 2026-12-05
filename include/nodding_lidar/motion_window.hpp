@@ -6,6 +6,8 @@
 #include <cstddef>
 #include <deque>
 #include <optional>
+#include <map>
+#include <tuple>
 #include <stdexcept>
 #include <vector>
 
@@ -176,5 +178,40 @@ private:
   std::size_t max_scans_, max_points_, point_count_{0};
   std::deque<MotionScan> scans_;
 };
+
+/**
+ * @brief 保持点群を結合し、必要なら格子ごとの重心へ間引く。
+ * @param window odom座標の保持点群。座標はm。
+ * @param voxel 格子幅[m]。0は間引かず結合。有限かつ0以上であること。
+ * @return odom座標の点列[m]。voxel>0では格子座標の昇順で返す。
+ */
+inline std::vector<MotionPoint> collect_points(const MotionWindow & window, double voxel)
+{
+  struct Centroid {double x{0}, y{0}, z{0}; std::size_t n{0};};
+  std::vector<MotionPoint> points;
+  if (voxel > 0.0) {
+    std::map<std::tuple<double, double, double>, Centroid> voxels;
+    for (const auto & scan : window.scans()) {
+      for (const auto & point : scan.points) {
+        const auto key = std::make_tuple(
+          std::floor(point.x / voxel), std::floor(point.y / voxel), std::floor(point.z / voxel));
+        auto & cell = voxels[key];
+        cell.x += point.x; cell.y += point.y; cell.z += point.z; ++cell.n;
+      }
+    }
+    points.reserve(voxels.size());
+    for (const auto & entry : voxels) {
+      const auto & cell = entry.second;
+      points.push_back({static_cast<float>(cell.x / cell.n), static_cast<float>(cell.y / cell.n),
+        static_cast<float>(cell.z / cell.n)});
+    }
+  } else {
+    points.reserve(window.point_count());
+    for (const auto & scan : window.scans()) {
+      points.insert(points.end(), scan.points.begin(), scan.points.end());
+    }
+  }
+  return points;
+}
 }  // namespace nodding_lidar
 #endif  // NODDING_LIDAR__MOTION_WINDOW_HPP_

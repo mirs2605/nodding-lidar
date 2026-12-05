@@ -12,7 +12,7 @@
 変更対象は自作パッケージに限り、外部ライブラリと `thirdparty` 以下は変更しない。
 
 対象は車輪とIMUを使うEKF（拡張カルマンフィルター）が局所移動を推定する構成。
-`standalone_slam_launch.py` のLiDARだけで移動を推定する構成は対象外とする。
+`slam_rtabmap_launch.py` のLiDARだけで移動を推定する構成は対象外とする。
 LiDARで求めた姿勢を同じ点群の運動補償に使う循環を避けるため、別の検証が必要である。
 
 ## 2. 現在の構成と制約
@@ -285,8 +285,8 @@ Gazeboの入力変換と真値取得は `simulation` に置く。
 ## 10. 実装と残る検証
 
 - 共通蓄積：`motion_window.hpp` と `motion_cloud_assembler.cpp`。
-- 共通起動・設定：`matching_cloud_launch.py` と `config/motion_cloud.yaml`。
-- 実機接続：`slam_launch.py` と `bringup_launch.py enable_rtabmap:=true`。
+- 共通起動・設定：`assemble_wheel_imu_cloud_launch.py` と `config/motion_cloud.yaml`。
+- 実機接続：`slam_wheel_imu_rtabmap_launch.py` と `bringup_launch.py enable_rtabmap:=true`。
 - シミュレーション接続：3D地図作成・自己位置推定・点群蓄積の診断段階。
 - 時刻・欠測の試験：`test_motion_window.cpp` と `test_motion_cloud_ros.py`。
 - 未実施：サーボ追従遅れと点時刻の実測校正、真値を使う旋回・直進の精度比較、異常時の自律走行停止機能。
@@ -302,7 +302,7 @@ Gazeboの入力変換と真値取得は `simulation` に置く。
 - サーボ状態の受信時刻・推定角：`../src/serial_angle_bridge.cpp`（本書からの相対パス）
 - 実機の時刻・取付設定：`../config/nodding_lidar.yaml`（本書からの相対パス）
 - 実機のRTAB-Map設定：`../config/rtabmap.yaml`（本書からの相対パス）
-- 実機SLAMの接続：`../launch/slam_launch.py`（本書からの相対パス）
+- 実機SLAMの接続：`../launch/slam_wheel_imu_rtabmap_launch.py`（本書からの相対パス）
 - シミュレーションの接続：`../../simulation/launch/simulation_launch.py`（本書からの相対パス）
 - 全体の地図・地面分離・走行設計：`../../../../RTABMAP_GROUND_SEGMENTATION_NAV2_DESIGN.md`（本書からの相対パス）
 

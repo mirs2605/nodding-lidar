@@ -71,7 +71,7 @@ def generate_launch_description():
     nodding_lidar = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(
             PathJoinSubstitution([
-                FindPackageShare('nodding_lidar'), 'launch', 'lidar_launch.py']),
+                FindPackageShare('nodding_lidar'), 'launch', 'sensors', 'lidar_launch.py']),
         ),
         launch_arguments={
             'enable_nodding_lidar': enable_nodding_lidar,
@@ -90,7 +90,7 @@ def generate_launch_description():
 
     matching_cloud = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(PathJoinSubstitution([
-            FindPackageShare('nodding_lidar'), 'launch', 'matching_cloud_launch.py'])),
+            FindPackageShare('nodding_lidar'), 'launch', 'processing', 'assemble_wheel_imu_cloud_launch.py'])),
         launch_arguments={
             'use_sim_time': LaunchConfiguration('use_sim_time'),
             'motion_cloud_config': LaunchConfiguration('motion_cloud_config'),

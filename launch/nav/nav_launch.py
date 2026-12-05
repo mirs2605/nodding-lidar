@@ -33,7 +33,7 @@ def generate_launch_description():
     )
     nodding = IncludeLaunchDescription(
         PythonLaunchDescriptionSource(PathJoinSubstitution([
-            FindPackageShare('nodding_lidar'), 'launch', 'lidar_launch.py'])),
+            FindPackageShare('nodding_lidar'), 'launch', 'sensors', 'lidar_launch.py'])),
         launch_arguments={
             'enable_nodding_lidar': 'true',
             'servo_serial_port': LaunchConfiguration('servo_angle_port'),

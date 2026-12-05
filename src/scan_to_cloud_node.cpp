@@ -5,6 +5,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <stdexcept>
 #include <iterator>
 #include <utility>
 #include <vector>
@@ -22,7 +23,7 @@
 #include "tf2_ros/buffer.h"
 #include "tf2_ros/transform_listener.h"
 
-#include "nodding_lidar/geometry.hpp"
+#include "nodding_lidar/scan_core.hpp"
 
 namespace
 {
@@ -35,53 +36,15 @@ struct PendingScan
   std::chrono::steady_clock::time_point received;
 };
 
-struct ServoSample
-{
-  double stamp{0.0};
-  double position{0.0};
-  double velocity{0.0};
-};
+using nodding_lidar::ServoSample;
+using nodding_lidar::interpolate_servo_angle;
 
 struct ProjectedPoint
 {
   nodding_lidar::Vec3 position;
   float intensity{0.0F};
+  float time{0.0F};  // スキャン開始からの計測時刻 [s]
 };
-
-bool interpolate_servo_angle(
-  const std::deque<ServoSample> & samples, double stamp, double & position)
-{
-  if (samples.empty() || stamp < samples.front().stamp || stamp > samples.back().stamp) {
-    return false;
-  }
-  if (stamp == samples.back().stamp) {
-    position = samples.back().position;
-    return true;
-  }
-
-  const auto right = std::upper_bound(
-    samples.begin(), samples.end(), stamp,
-    [](double t, const ServoSample & sample) {return t < sample.stamp;});
-  if (right == samples.begin() || right == samples.end()) {
-    return false;
-  }
-  const ServoSample & b = *right;
-  const ServoSample & a = *std::prev(right);
-  const double duration = b.stamp - a.stamp;
-  if (duration <= 0.0) {
-    return false;
-  }
-  const double u = (stamp - a.stamp) / duration;
-  const double u2 = u * u;
-  const double u3 = u2 * u;
-  const double h00 = 2.0 * u3 - 3.0 * u2 + 1.0;
-  const double h10 = u3 - 2.0 * u2 + u;
-  const double h01 = -2.0 * u3 + 3.0 * u2;
-  const double h11 = u3 - u2;
-  position = h00 * a.position + h10 * duration * a.velocity +
-    h01 * b.position + h11 * duration * b.velocity;
-  return std::isfinite(position);
-}
 
 tf2::Vector3 apply_transform(
   const geometry_msgs::msg::TransformStamped & transform, const nodding_lidar::Vec3 & point)
@@ -135,13 +98,21 @@ public:
     servo_parent_frame_ = declare_parameter<std::string>("servo_parent_frame", "servo_link");
     lidar_height_ = declare_parameter<double>("lidar_height", 0.0325);
 
+    servo_time_offset_s_ = declare_parameter<double>("servo_time_offset_s", 0.0);
+    if (!std::isfinite(servo_time_offset_s_)) {
+      throw std::invalid_argument("servo_time_offset_s must be finite");
+    }
     tf_timeout_ = declare_parameter<double>("tf_timeout", 0.1);
     tf_cache_sec_ = declare_parameter<double>("tf_cache_sec", 5.0);
 
     default_scan_time_ = declare_parameter<double>("default_scan_time", 0.1);
     stamp_is_scan_end_ = declare_parameter<bool>("stamp_is_scan_end", false);
     reverse_time_order_ = declare_parameter<bool>("reverse_time_order", false);
+    publish_point_time_ = declare_parameter<bool>("publish_point_time", false);
     reliable_output_ = declare_parameter<bool>("reliable_output", true);
+    if (publish_point_time_ && fixed_frame_ != "base_link") {
+      throw std::invalid_argument("publish_point_time requires fixed_frame=base_link");
+    }
 
     tf_buffer_ = std::make_unique<tf2_ros::Buffer>(
       get_clock(), tf2::durationFromSec(tf_cache_sec_));
@@ -194,15 +165,11 @@ private:
   {
     PendingScan item;
     item.scan = scan;
-    item.duration = std::isfinite(scan->scan_time) && scan->scan_time > 0.0 ?
-      static_cast<double>(scan->scan_time) : default_scan_time_;
-    if (std::isfinite(scan->time_increment) && scan->time_increment > 0.0F) {
-      item.duration = std::max(
-        item.duration,
-        static_cast<double>(scan->time_increment) * static_cast<double>(scan->ranges.size()));
-    }
-    const double stamp = to_sec(scan->header.stamp);
-    item.t0 = stamp_is_scan_end_ ? stamp - item.duration : stamp;
+    const auto timing = nodding_lidar::scan_timing(
+      to_sec(scan->header.stamp), scan->scan_time, scan->time_increment,
+      scan->ranges.size(), default_scan_time_, stamp_is_scan_end_);
+    item.t0 = timing.start;
+    item.duration = timing.duration;
     item.received = std::chrono::steady_clock::now();
     if (scan->ranges.empty() || scan->header.frame_id.empty()) {
       RCLCPP_WARN_THROTTLE(
@@ -228,14 +195,12 @@ private:
       const std::string src = servo_parent_frame_;
       const double t_end = item.t0 + item.duration;
 
-      const double t_last_beam = item.t0 +
-        (item.scan->ranges.size() > 1 ?
-        static_cast<double>(item.scan->ranges.size() - 1) *
-        (item.scan->time_increment > 0.0F ? item.scan->time_increment :
-        item.duration / static_cast<double>(item.scan->ranges.size())) : 0.0);
+      const double t_last_beam = item.scan->ranges.empty() ? item.t0 :
+        nodding_lidar::beam_time(item.t0, item.scan->ranges.size() - 1,
+          item.scan->time_increment, item.duration, item.scan->ranges.size());
       double ignored_angle = 0.0;
-      if (!interpolate_servo_angle(servo_samples_, item.t0, ignored_angle) ||
-        !interpolate_servo_angle(servo_samples_, t_last_beam, ignored_angle))
+      if (!interpolate_servo_angle(servo_samples_, item.t0 + servo_time_offset_s_, ignored_angle) ||
+        !interpolate_servo_angle(servo_samples_, t_last_beam + servo_time_offset_s_, ignored_angle))
       {
         const double waited = std::chrono::duration<double>(
           std::chrono::steady_clock::now() - item.received).count();
@@ -289,10 +254,6 @@ private:
   bool convert_scan(const PendingScan & item, const std::string & src)
   {
     sensor_msgs::msg::LaserScan scan = *item.scan;
-    double time_increment = scan.time_increment;
-    if (!std::isfinite(time_increment) || time_increment <= 0.0) {
-      time_increment = item.duration / static_cast<double>(scan.ranges.size());
-    }
     if (reverse_time_order_) {
       std::reverse(scan.ranges.begin(), scan.ranges.end());
       std::reverse(scan.intensities.begin(), scan.intensities.end());
@@ -325,9 +286,10 @@ private:
       if (!std::isfinite(range) || range < scan.range_min || range > scan.range_max) {
         continue;
       }
-      const double beam_time = item.t0 + static_cast<double>(i) * time_increment;
+      const double beam_time = nodding_lidar::beam_time(
+        item.t0, i, scan.time_increment, item.duration, scan.ranges.size());
       double angle = 0.0;
-      if (!interpolate_servo_angle(servo_samples_, beam_time, angle)) {
+      if (!interpolate_servo_angle(servo_samples_, beam_time + servo_time_offset_s_, angle)) {
         RCLCPP_WARN_THROTTLE(
           get_logger(), *get_clock(), 2000,
           "Dropping scan: no servo angle interpolation at beam time");
@@ -349,16 +311,13 @@ private:
 
       const double scan_angle = scan.angle_min +
         static_cast<double>(i) * scan.angle_increment;
-      const nodding_lidar::Vec3 point_lidar{
-        range * std::cos(scan_angle), range * std::sin(scan_angle), 0.0};
-      const nodding_lidar::Pose lidar_pose =
-        nodding_lidar::servo_to_lidar_pose(angle, lidar_height_);
-      const nodding_lidar::Vec3 point_servo =
-        nodding_lidar::apply_pose(lidar_pose, point_lidar);
+      const nodding_lidar::Vec3 point_servo = nodding_lidar::project_beam(
+        range, scan_angle, angle, lidar_height_);
       const tf2::Vector3 point_fixed = apply_transform(fixed_from_servo, point_servo);
       points.push_back({
         {point_fixed.x(), point_fixed.y(), point_fixed.z()},
-        has_intensity ? scan.intensities[i] : 0.0F});
+        has_intensity ? scan.intensities[i] : 0.0F,
+        static_cast<float>(beam_time - item.t0)});
     }
 
     if (points.empty()) {
@@ -369,7 +328,15 @@ private:
     cloud.header.frame_id = fixed_frame_;
     cloud.header.stamp = to_msg_time(item.t0);
     sensor_msgs::PointCloud2Modifier modifier(cloud);
-    if (has_intensity) {
+    if (publish_point_time_) {
+      // GLIMへ渡す場合は車体固定座標で各計測時の位置を表し、車体移動はGLIMが補正する。
+      modifier.setPointCloud2Fields(
+        5, "x", 1, sensor_msgs::msg::PointField::FLOAT32,
+        "y", 1, sensor_msgs::msg::PointField::FLOAT32,
+        "z", 1, sensor_msgs::msg::PointField::FLOAT32,
+        "intensity", 1, sensor_msgs::msg::PointField::FLOAT32,
+        "time", 1, sensor_msgs::msg::PointField::FLOAT32);
+    } else if (has_intensity) {
       modifier.setPointCloud2Fields(
         4, "x", 1, sensor_msgs::msg::PointField::FLOAT32,
         "y", 1, sensor_msgs::msg::PointField::FLOAT32,
@@ -383,9 +350,13 @@ private:
     sensor_msgs::PointCloud2Iterator<float> y_iter(cloud, "y");
     sensor_msgs::PointCloud2Iterator<float> z_iter(cloud, "z");
     std::unique_ptr<sensor_msgs::PointCloud2Iterator<float>> intensity_iter;
-    if (has_intensity) {
+    if (has_intensity || publish_point_time_) {
       intensity_iter = std::make_unique<sensor_msgs::PointCloud2Iterator<float>>(
         cloud, "intensity");
+    }
+    std::unique_ptr<sensor_msgs::PointCloud2Iterator<float>> time_iter;
+    if (publish_point_time_) {
+      time_iter = std::make_unique<sensor_msgs::PointCloud2Iterator<float>>(cloud, "time");
     }
     for (const auto & point : points) {
       *x_iter = static_cast<float>(point.position.x);
@@ -394,6 +365,10 @@ private:
       ++x_iter;
       ++y_iter;
       ++z_iter;
+      if (time_iter) {
+        **time_iter = point.time;
+        ++(*time_iter);
+      }
       if (intensity_iter) {
         **intensity_iter = point.intensity;
         ++(*intensity_iter);
@@ -413,9 +388,11 @@ private:
   double tf_cache_sec_{5.0};
   double default_scan_time_{0.1};
   double lidar_height_{0.0325};
+  double servo_time_offset_s_{0.0};
   bool stamp_is_scan_end_{false};
   bool reverse_time_order_{false};
   bool reliable_output_{true};
+  bool publish_point_time_{false};
 
   // 状態
   std::unique_ptr<tf2_ros::Buffer> tf_buffer_;

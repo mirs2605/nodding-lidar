@@ -104,7 +104,6 @@ private:
     sensor_msgs::msg::PointCloud2::ConstSharedPtr cloud;
     std::chrono::steady_clock::time_point received;
   };
-  struct Centroid {double x{0}, y{0}, z{0}; std::size_t n{0};};
 
   double positive(const std::string & name, double value)
   {
@@ -249,7 +248,7 @@ private:
     }
     for (const auto * name : {"x", "y", "z"}) {
       const auto field = std::find_if(cloud.fields.begin(), cloud.fields.end(),
-        [name](const auto & f) {return f.name == name;});
+          [name](const auto & f) {return f.name == name;});
       if (field == cloud.fields.end() || field->datatype != sensor_msgs::msg::PointField::FLOAT32 ||
         field->count != 1 || static_cast<std::size_t>(field->offset) + sizeof(float) >
         cloud.point_step)
@@ -279,28 +278,7 @@ private:
     state_ = motion_available_ ? "ready" : "single_scan_without_motion_history";
     if (last_output_ && scans.back().stamp - *last_output_ < period_ - 1e-9) {return;}
 
-    std::vector<MotionPoint> points;
-    if (voxel_ > 0.0) {
-      std::map<std::tuple<double, double, double>, Centroid> voxels;
-      for (const auto & s : scans) {
-        for (const auto & p : s.points) {
-          auto & cell = voxels[{std::floor(p.x / voxel_), std::floor(p.y / voxel_),
-            std::floor(p.z / voxel_)}];
-          cell.x += p.x; cell.y += p.y; cell.z += p.z; ++cell.n;
-        }
-      }
-      points.reserve(voxels.size());
-      for (const auto & entry : voxels) {
-        const auto & c = entry.second;
-        points.push_back({static_cast<float>(c.x / c.n), static_cast<float>(c.y / c.n),
-          static_cast<float>(c.z / c.n)});
-      }
-    } else {
-      points.reserve(window_->point_count());
-      for (const auto & s : scans) {
-        points.insert(points.end(), s.points.begin(), s.points.end());
-      }
-    }
+    auto points = collect_points(*window_, voxel_);
     output_points_ = points.size();
     if (points.size() < min_points_) {
       state_ = "insufficient_points";
