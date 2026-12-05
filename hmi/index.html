@@ -1,0 +1,1107 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>首振り LiDAR 計測</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        font-family: system-ui, sans-serif;
+        background: #101820;
+        color: #e8f0f4;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        gap: 1rem;
+        padding: 0.8rem 1.2rem;
+        background: #172832;
+        border-bottom: 1px solid #35505c;
+      }
+      h1 {
+        font-size: 1.2rem;
+        margin: 0;
+      }
+      h2 {
+        font-size: 1rem;
+        margin: 0.1rem 0 0.7rem;
+      }
+      h3 {
+        font-size: 0.9rem;
+        margin: 1rem 0 0.4rem;
+      }
+      main {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) 350px;
+        gap: 12px;
+        padding: 12px;
+      }
+      .panel {
+        background: #1b2b34;
+        border: 1px solid #38505a;
+        border-radius: 8px;
+        padding: 12px;
+        margin-bottom: 12px;
+      }
+      .viewer {
+        position: relative;
+        background: #080f14;
+        border-radius: 5px;
+        overflow: hidden;
+      }
+      canvas {
+        display: block;
+        width: 100%;
+        height: 55vh;
+        min-height: 330px;
+        touch-action: none;
+      }
+      #scanCanvas {
+        height: 220px;
+        min-height: 220px;
+      }
+      .legend {
+        position: absolute;
+        top: 8px;
+        left: 10px;
+        background: #101820cc;
+        padding: 5px 8px;
+        border-radius: 4px;
+        font-size: 0.8rem;
+      }
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        margin: 0.45rem 0;
+      }
+      button,
+      select,
+      input {
+        font: inherit;
+        color: inherit;
+        background: #263e49;
+        border: 1px solid #58717c;
+        border-radius: 4px;
+        padding: 0.4rem;
+      }
+      button {
+        cursor: pointer;
+      }
+      button:hover {
+        background: #365763;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: not-allowed;
+      }
+      button.active {
+        background: #176c78;
+        border-color: #61d6df;
+      }
+      input[type="number"] {
+        width: 90px;
+      }
+      input[type="range"] {
+        flex: 1;
+        min-width: 100px;
+        padding: 0;
+      }
+      label {
+        font-size: 0.85rem;
+      }
+      small,
+      .muted {
+        color: #a9bdc6;
+      }
+      .status {
+        display: inline-block;
+        border-radius: 99px;
+        padding: 0.2rem 0.55rem;
+        background: #725d20;
+        font-size: 0.8rem;
+      }
+      .status.ok {
+        background: #176046;
+      }
+      .status.bad {
+        background: #833d3d;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 6px;
+        font-size: 0.84rem;
+      }
+      .value {
+        color: #b9d7df;
+        overflow-wrap: anywhere;
+      }
+      .error {
+        color: #ffc2b7;
+        white-space: pre-wrap;
+      }
+      .help {
+        font-size: 0.8rem;
+        color: #a9bdc6;
+        line-height: 1.5;
+      }
+      details {
+        border-top: 1px solid #38505a;
+        padding: 0.65rem 0;
+      }
+      summary {
+        cursor: pointer;
+        font-weight: 600;
+      }
+      table {
+        font-size: 0.83rem;
+        width: 100%;
+        border-collapse: collapse;
+      }
+      td {
+        padding: 3px;
+      }
+      td:last-child {
+        text-align: right;
+      }
+      .wide {
+        width: 100%;
+      }
+      @media (max-width: 900px) {
+        main {
+          grid-template-columns: 1fr;
+        }
+        canvas {
+          height: 45vh;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1>首振り LiDAR 計測</h1>
+      <span id="connection" class="status">接続確認中</span
+      ><span class="muted">座標と時間を確認しながら記録・校正</span>
+    </header>
+    <main>
+      <section>
+        <div class="panel">
+          <div class="row">
+            <h2>点群表示</h2>
+            <button data-view="free" class="active">自由視点</button
+            ><button data-view="top">上から</button
+            ><button data-view="side">横から</button
+            ><button id="resetView">表示を戻す</button
+            ><span class="muted">ドラッグ: 回転 / ホイール: 拡大・縮小</span>
+          </div>
+          <div class="viewer">
+            <canvas id="canvas" aria-label="点群表示"></canvas>
+            <div class="legend">
+              <span style="color: #58d8ea">●</span> 正方向　<span
+                style="color: #ffb861"
+                >●</span
+              >
+              負方向　<span style="color: #bbb">●</span> 停止 / 比較記録<br /><span
+                id="pointInfo"
+                >点群を待っています</span
+              >
+            </div>
+          </div>
+          <h3>2D スキャン（センサー座標、上から）</h3>
+          <div class="viewer">
+            <canvas id="scanCanvas" aria-label="2D スキャン"></canvas>
+          </div>
+        </div>
+        <div class="panel">
+          <h2>記録と再生</h2>
+          <div class="row">
+            <button id="start">記録開始</button
+            ><button id="stop">記録停止</button
+            ><button id="sweep">1 往復を記録</button
+            ><span id="recordStatus" class="status">待機中</span
+            ><span id="recordDetails" class="help"></span>
+          </div>
+          <div class="row">
+            <label for="session">表示する記録</label
+            ><select id="session">
+              <option value="">ライブ</option></select
+            ><button id="refreshSessions">一覧更新</button
+            ><a id="pcd" hidden>PCD ダウンロード</a>
+          </div>
+          <div class="row">
+            <button id="reverse" disabled>◀ 逆再生</button
+            ><button id="pause" disabled>一時停止</button
+            ><button id="play" disabled>再生 ▶</button
+            ><input
+              id="timeline"
+              type="range"
+              min="0"
+              max="0"
+              value="0"
+              disabled
+              aria-label="記録の時刻"
+            /><span id="time">--</span>
+          </div>
+          <p id="saveResult" class="help" role="status"></p>
+          <p id="reviewDetails" class="help"></p>
+          <details>
+            <summary>記録時の校正値</summary>
+            <pre id="recordedCalibration" class="help"></pre>
+          </details>
+          <div class="row">
+            <label for="comparison">比較記録</label
+            ><select id="comparison">
+              <option value="">なし</option></select
+            ><span class="help">同じ視点で重ねて表示します。</span>
+          </div>
+        </div>
+      </section>
+      <aside>
+        <div class="panel">
+          <h2>センサー状態</h2>
+          <div id="sensorStatus" class="grid">データを待っています</div>
+          <p id="error" class="error" role="alert"></p>
+        </div>
+        <div class="panel">
+          <h2>校正</h2>
+          <p class="help">
+            周囲の安全を確認し、車体を固定して操作してください。設定値と計測値は保存・適用の結果を確認してください。
+          </p>
+          <details>
+            <summary>サーボ</summary>
+            <div class="row">
+              <button data-command="HOLD">保持</button
+              ><button data-command="JOG -1">− 1 度</button
+              ><button data-command="JOG 1">＋ 1 度</button
+              ><button data-command="RESUME">首振り再開</button>
+              <button id="servoZero">現在位置を水平 0° にする</button>
+            </div>
+            <p class="help">
+              保持してから ±1 度で水平に合わせます。
+              「現在位置を水平 0° にする」を押すと Arduino に保存します。
+            </p>
+            <div class="row">
+              <label
+                >中心 [deg]
+                <input id="center_deg" type="number" step="0.1" /></label
+              ><label
+                >方向
+                <select id="sign">
+                  <option value="1">+1</option>
+                  <option value="-1">-1</option>
+                </select></label
+              >
+            </div>
+            <div class="row">
+              <label>水平からの片側の振り幅 [deg]
+                <input id="sweepAmplitude" type="number" min="1" max="20" step="1" />
+              </label>
+              <label>往復時間 [s]
+                <input id="sweepPeriod" type="number" min="1" max="10" step="0.1" />
+              </label>
+              <button id="sweepRead">Arduino から読み込む</button>
+              <button id="sweepSave">首振り設定を保存</button>
+            </div>
+            <p class="help">水平位置の両側へ同じ角度だけ振ります。「保持」を押してから保存し、「首振り再開」で動かします。</p>
+            <p id="sweepResult" role="status"></p>
+          </details>
+          <details>
+            <summary>LiDAR の位置・時間</summary>
+            <p class="help">
+              位置 [m]、姿勢 [rad]、サーボ角度を参照する時刻の補正 [s]。
+            </p>
+            <div class="row" id="lidarFields"></div>
+            <div class="row">
+              <label
+                >壁までの実測距離 [m]
+                <input
+                  id="wallDistance"
+                  type="number"
+                  min="0"
+                  step="0.001" /></label
+              ><span id="frontDistance" class="help">正面距離: 未受信</span>
+            </div>
+            <p class="help">
+              測距原点から壁までを測定してください。距離差から取付寸法は決めません。
+            </p>
+            <button id="projectCalibration">選択記録で候補を比較</button>
+            <p id="projectResult" class="help" role="status"></p>
+          </details>
+          <details>
+            <summary>IMU 校正値</summary>
+            <p class="help">
+              静止した車体で測定してください。静止計測でジャイロの候補を作り、別の静止区間で確認してから適用します。6
+              姿勢では各軸を上・下に向け、それぞれ静止させて計測します。
+            </p>
+            <div id="imuFields" class="row"></div>
+            <div class="row">
+              <button id="imuMeasure">静止計測</button
+              ><button id="imuVerify">別の静止区間で確認</button>
+            </div>
+            <div class="row">
+              <button data-face="x+">X 上</button
+              ><button data-face="x-">X 下</button
+              ><button data-face="y+">Y 上</button
+              ><button data-face="y-">Y 下</button
+              ><button data-face="z+">Z 上</button
+              ><button data-face="z-">Z 下</button
+              ><button id="imuReset">6 姿勢をやり直す</button>
+            </div>
+            <p id="imuFaces" class="help">取得済み: なし</p>
+            <p id="imuResult" class="help" role="status"></p>
+          </details>
+          <div class="row">
+            <button id="loadCalibration">設定を読み直す</button
+            ><button id="previewCalibration">候補を確認</button
+            ><button id="applyCalibration">候補を適用</button>
+          </div>
+          <p id="calResult" class="help" role="status"></p>
+        </div>
+      </aside>
+    </main>
+    <script>
+      "use strict";
+      const $ = (id) => document.getElementById(id),
+        canvas = $("canvas"),
+        ctx = canvas.getContext("2d");
+      let sensors = {},
+        calibration = null,
+        live = [],
+        selected = null,
+        compared = null,
+        index = 0,
+        playing = 0,
+        yaw = -0.8,
+        pitch = 0.55,
+        scale = 65,
+        dragging = null,
+        lastFrame = 0,
+        lastSession = null,
+        saving = false,
+        livePreview = {},
+        projection = null,
+        lastReviewed = null,
+        stateBusy = false;
+      const text = (id, value) => ($(id).textContent = value);
+      async function request(url, options) {
+        const r = await fetch(url, options);
+        let data;
+        try {
+          data = await r.json();
+        } catch {
+          throw Error(`HTTP ${r.status}: 応答を読み取れません`);
+        }
+        if (!r.ok) throw Error(data.error || `HTTP ${r.status}`);
+        return data;
+      }
+      async function post(url, data = {}) {
+        return request(url, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(data),
+        });
+      }
+      function showError(e) {
+        text("error", e.message || String(e));
+      }
+      function age(v) {
+        if (v == null) return "未受信";
+        if (typeof v === "number") return `${v.toFixed(1)} s 前`;
+        if (typeof v === "boolean") return v ? "受信中" : "未受信";
+        if (typeof v === "object") {
+          if ("age_s" in v)
+            return v.age_s == null
+              ? "未受信"
+              : `${Number(v.age_s).toFixed(1)} s 前${v.alive ? "" : " (古い)"}`;
+          return JSON.stringify(v);
+        }
+        return String(v);
+      }
+      async function updateState() {
+        if (stateBusy) return;
+        stateBusy = true;
+        try {
+          let s = await request("/api/state");
+          $("connection").className = "status ok";
+          text("connection", "接続中");
+          let phase =
+            s.capture_phase ||
+            (s.recording
+              ? "recording"
+              : s.sweep === "waiting"
+                ? "waiting"
+                : "idle");
+          let labels = {
+            idle: "待機中",
+            waiting: s.recording ? "点群待ち" : "折り返し待ち",
+            recording: s.frame_count === 0 ? "点群待ち" : "記録中",
+            saving: "保存中",
+            saved: "保存完了",
+            empty: "点群なしで保存",
+            error: "記録エラー",
+          };
+          text("recordStatus", labels[phase] || phase);
+          $("recordStatus").className =
+            "status " +
+            (phase === "recording" || phase === "saved"
+              ? "ok"
+              : phase === "error"
+                ? "bad"
+                : "");
+          let busy = ["waiting", "recording", "saving"].includes(phase);
+          $("start").disabled = busy;
+          $("stop").disabled = !["waiting", "recording"].includes(phase);
+          $("sweep").disabled = busy;
+          let topics = s.topics || {};
+          $("sensorStatus").replaceChildren();
+          for (const key of ["scan", "points", "servo", "imu", "tf"]) {
+            let a = document.createElement("span"),
+              b = document.createElement("span");
+            a.textContent = {
+              scan: "2D スキャン",
+              points: "点群",
+              servo: "サーボ",
+              imu: "IMU",
+              tf: "座標変換",
+            }[key];
+            b.className = "value";
+            b.textContent = age(topics[key]);
+            $("sensorStatus").append(a, b);
+          }
+          sensors = s;
+          if (s.servo_angle_rad != null) {
+            let a = document.createElement("span"),
+              b = document.createElement("span");
+            a.textContent = "サーボ指令推定角 [°]";
+            b.textContent = ((s.servo_angle_rad * 180) / Math.PI).toFixed(1);
+            $("sensorStatus").append(a, b);
+          }
+          if (s.imu) {
+            for (const [key, label, unit] of [
+              ["linear_acceleration", "加速度", "m/s²"],
+              ["angular_velocity", "角速度", "rad/s"],
+            ]) {
+              let a = document.createElement("span"),
+                b = document.createElement("span");
+              a.textContent = label + " [" + unit + "]";
+              b.textContent = (s.imu[key] || [])
+                .map((v) => Number(v).toFixed(3))
+                .join(" / ");
+              $("sensorStatus").append(a, b);
+            }
+          }
+          let details = [];
+          if (["recording", "saving", "saved", "empty"].includes(phase)) {
+            if (s.elapsed_s != null)
+              details.push(Number(s.elapsed_s).toFixed(1) + " s");
+            if (s.frame_count != null)
+              details.push("受信 " + s.frame_count + " 回");
+            if (s.point_count != null) details.push(s.point_count + " 点");
+          }
+          text("recordDetails", details.join(" / "));
+          if (s.session) lastSession = s.session;
+          if (
+            ["saved", "empty"].includes(phase) &&
+            s.last_session &&
+            s.last_session !== lastReviewed &&
+            !saving
+          ) {
+            lastReviewed = s.last_session;
+            await reviewSaved(s.last_session);
+          }
+          if (phase === "error" && s.error)
+            text("saveResult", "記録の保存を確認できません: " + s.error);
+          text(
+            "error",
+            [s.error, s.calibration_warning].filter(Boolean).join(" / "),
+          );
+        } catch (e) {
+          $("connection").className = "status bad";
+          text("connection", "切断");
+          showError(e);
+        } finally {
+          stateBusy = false;
+        }
+      }
+      async function updatePreview() {
+        try {
+          let p = await request("/api/preview");
+          livePreview = p;
+          live = p.points || [];
+          updateFrontDistance();
+          if (!selected) draw();
+        } catch (e) {
+          showError(e);
+        }
+      }
+      function options(select, sessions, current, empty) {
+        select.replaceChildren(new Option(empty, ""));
+        for (const s of sessions) select.add(new Option(s.name || s.id, s.id));
+        select.value = current;
+        if (select.value !== current) select.value = "";
+      }
+      async function sessions() {
+        let d = await request("/api/sessions");
+        options($("session"), d.sessions || [], $("session").value, "ライブ");
+        options(
+          $("comparison"),
+          d.sessions || [],
+          $("comparison").value,
+          "なし",
+        );
+      }
+      async function loadSession(id) {
+        return id
+          ? await request("/api/sessions/" + encodeURIComponent(id))
+          : null;
+      }
+      function frames(s) {
+        return s && Array.isArray(s.timeline) ? s.timeline : [];
+      }
+      function currentPoints(s, i) {
+        let f = frames(s);
+        return f.length
+          ? f
+              .slice(0, Math.min(i + 1, f.length))
+              .flatMap((frame) =>
+                (frame.points || []).map((p) => [
+                  ...p.slice(0, 3),
+                  frame.direction || 0,
+                ]),
+              )
+          : s?.points || [];
+      }
+      function syncTimeline() {
+        text(
+          "recordedCalibration",
+          selected?.metadata?.calibration
+            ? JSON.stringify(selected.metadata.calibration, null, 2)
+            : selected?.metadata?.calibration_error || "撮影時の校正値なし",
+        );
+        let f = frames(selected)[index];
+        text(
+          "reviewDetails",
+          f
+            ? `対応する値: ${f.servo_angle_rad == null ? "サーボ情報なし" : ((f.servo_angle_rad * 180) / Math.PI).toFixed(1) + " °"} / ${f.imu ? "角速度 [rad/s] " + (f.imu.angular_velocity || []).map((x) => Number(x).toFixed(3)).join(" / ") + "、加速度 [m/s²] " + (f.imu.linear_acceleration || []).map((x) => Number(x).toFixed(3)).join(" / ") : "IMU 情報なし"}`
+            : "",
+        );
+        let n = frames(selected).length;
+        index = Math.max(0, Math.min(index, Math.max(0, n - 1)));
+        $("timeline").max = Math.max(0, n - 1);
+        $("timeline").value = index;
+        for (let id of ["timeline", "play", "reverse", "pause"])
+          $(id).disabled = !n;
+        let t = frames(selected)[index]?.time;
+        text(
+          "time",
+          t == null ? "--" : `${typeof t === "number" ? t.toFixed(2) : t} s`,
+        );
+        draw();
+      }
+      $("session").onchange = async () => {
+        try {
+          selected = await loadSession($("session").value);
+          projection = null;
+          index = Math.max(0, frames(selected).length - 1);
+          playing = 0;
+          $("pcd").hidden = !selected;
+          if (selected)
+            $("pcd").href =
+              "/api/sessions/" +
+              encodeURIComponent($("session").value) +
+              "/cloud.pcd";
+          syncTimeline();
+        } catch (e) {
+          showError(e);
+        }
+      };
+      $("comparison").onchange = async () => {
+        try {
+          compared = await loadSession($("comparison").value);
+          draw();
+        } catch (e) {
+          showError(e);
+        }
+      };
+      $("timeline").oninput = () => {
+        index = Number($("timeline").value);
+        playing = 0;
+        syncTimeline();
+      };
+      $("play").onclick = () => (playing = 1);
+      $("reverse").onclick = () => (playing = -1);
+      $("pause").onclick = () => (playing = 0);
+      $("refreshSessions").onclick = () => sessions().catch(showError);
+      async function reviewSaved(id) {
+        try {
+          let previous = $("session").value;
+          if (selected && previous && previous !== id) {
+            compared = selected;
+          }
+          await sessions();
+          if (previous && previous !== id) $("comparison").value = previous;
+          $("session").value = id;
+          selected = await loadSession(id);
+          projection = null;
+          index = Math.max(0, frames(selected).length - 1);
+          playing = 0;
+          if (!previous) {
+            yaw = 0;
+            pitch = 0;
+          }
+          lastReviewed = id;
+          $("pcd").hidden = false;
+          $("pcd").href =
+            "/api/sessions/" + encodeURIComponent(id) + "/cloud.pcd";
+          syncTimeline();
+          text(
+            "saveResult",
+            `保存した記録: ${selected.path || id}${frames(selected).length ? "" : "（点群なし）"}`,
+          );
+        } catch (e) {
+          text("saveResult", "保存後のレビューを開けません: " + e.message);
+        }
+      }
+      for (const [id, path] of [
+        ["start", "/api/record/start"],
+        ["stop", "/api/record/stop"],
+        ["sweep", "/api/sweep"],
+      ])
+        $(id).onclick = async () => {
+          try {
+            if (id === "stop") saving = true;
+            let result = await post(path);
+            if (id === "start") lastSession = result.session;
+            if (id === "stop") {
+              let saved = result.session;
+              lastSession = null;
+              if (saved) await reviewSaved(saved);
+              else text("saveResult", "往復待機を解除しました。");
+            }
+            await updateState();
+            await sessions();
+          } catch (e) {
+            showError(e);
+          } finally {
+            saving = false;
+          }
+        };
+      function draw() {
+        let dpr = window.devicePixelRatio || 1,
+          w = canvas.clientWidth,
+          h = canvas.clientHeight;
+        if (
+          canvas.width !== Math.round(w * dpr) ||
+          canvas.height !== Math.round(h * dpr)
+        ) {
+          canvas.width = Math.round(w * dpr);
+          canvas.height = Math.round(h * dpr);
+        }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.clearRect(0, 0, w, h);
+        let cy = Math.cos(yaw),
+          sy = Math.sin(yaw),
+          cp = Math.cos(pitch),
+          sp = Math.sin(pitch);
+        function project(p) {
+          let x = Number(p[0]),
+            y = Number(p[1]),
+            z = Number(p[2]);
+          if (!Number.isFinite(x + y + z)) return null;
+          let a = x * cy - y * sy,
+            b = x * sy + y * cy;
+          return [w / 2 + a * scale, h / 2 - (z * cp - b * sp) * scale];
+        }
+        function line(a, b, color) {
+          a = project(a);
+          b = project(b);
+          ctx.strokeStyle = color;
+          ctx.beginPath();
+          ctx.moveTo(...a);
+          ctx.lineTo(...b);
+          ctx.stroke();
+        }
+        for (let i = -5; i <= 5; i++) {
+          line([i, -5, 0], [i, 5, 0], "#263943");
+          line([-5, i, 0], [5, i, 0], "#263943");
+        }
+        line([0, 0, 0], [1, 0, 0], "#ff6d6d");
+        line([0, 0, 0], [0, 1, 0], "#65df90");
+        line([0, 0, 0], [0, 0, 1], "#78aaff");
+        function points(ps, color, directional = false) {
+          for (const p of ps) {
+            let q = project(p);
+            ctx.fillStyle = directional
+              ? p[3] > 0
+                ? "#58d8ea"
+                : p[3] < 0
+                  ? "#ffb861"
+                  : "#bbbbbb"
+              : color;
+            if (q && q[0] >= 0 && q[0] < w && q[1] >= 0 && q[1] < h)
+              ctx.fillRect(q[0], q[1], 2, 2);
+          }
+        }
+        let primary = selected
+          ? currentPoints(selected, index)
+          : live.map((p) => [...p, livePreview.direction || 0]);
+        if (projection) {
+          points(projection.baseline || [], "#9c9c9c");
+          points(projection.candidate || [], "", true);
+        } else {
+          points(compared ? currentPoints(compared, index) : [], "#aaaaaa");
+          points(primary, "", true);
+        }
+        text(
+          "pointInfo",
+          projection
+            ? "保存時の設定: 灰 / 候補: 方向別の色"
+            : `${selected ? "記録" : "ライブ"}: ${primary.length} 点${compared ? " / 比較記録: 灰" : ""}　軸: X 赤 / Y 緑 / Z 青 [m]`,
+        );
+        drawScan(
+          selected
+            ? frames(selected)[index]?.scan || []
+            : livePreview.scan || [],
+        );
+      }
+      function drawScan(scan) {
+        let c = $("scanCanvas"),
+          x = c.getContext("2d"),
+          d = window.devicePixelRatio || 1,
+          w = c.clientWidth,
+          h = c.clientHeight;
+        c.width = Math.round(w * d);
+        c.height = Math.round(h * d);
+        x.setTransform(d, 0, 0, d, 0, 0);
+        x.clearRect(0, 0, w, h);
+        x.strokeStyle = "#38505a";
+        x.beginPath();
+        x.moveTo(w / 2, 0);
+        x.lineTo(w / 2, h);
+        x.moveTo(0, h / 2);
+        x.lineTo(w, h / 2);
+        x.stroke();
+        x.fillStyle = "#58d8ea";
+        for (const p of scan) {
+          if (p.length < 2 || !Number.isFinite(p[0]) || !Number.isFinite(p[1]))
+            continue;
+          x.fillRect(w / 2 - p[1] * scale, h / 2 - p[0] * scale, 2, 2);
+        }
+      }
+      function updateFrontDistance() {
+        let v = livePreview.front_range_m,
+          raw = $("wallDistance").value,
+          measured = Number(raw),
+          valid = raw !== "" && Number.isFinite(measured) && measured > 0;
+        text(
+          "frontDistance",
+          v == null
+            ? "正面距離: 有効な値なし"
+            : `正面 ${Number(v).toFixed(3)} m${valid ? " / 測定値との差 " + ((v - measured) * 1000).toFixed(1) + " mm" : ""}`,
+        );
+      }
+      $("wallDistance").oninput = updateFrontDistance;
+      canvas.onpointerdown = (e) => {
+        dragging = [e.clientX, e.clientY];
+        canvas.setPointerCapture(e.pointerId);
+      };
+      canvas.onpointermove = (e) => {
+        if (!dragging) return;
+        yaw += (e.clientX - dragging[0]) * 0.01;
+        pitch = Math.max(
+          -Math.PI / 2,
+          Math.min(Math.PI / 2, pitch + (e.clientY - dragging[1]) * 0.01),
+        );
+        dragging = [e.clientX, e.clientY];
+        draw();
+      };
+      canvas.onpointerup = () => (dragging = null);
+      canvas.onpointercancel = () => (dragging = null);
+      canvas.onwheel = (e) => {
+        e.preventDefault();
+        scale = Math.max(5, Math.min(500, scale * Math.exp(-e.deltaY * 0.001)));
+        draw();
+      };
+      document.querySelectorAll("[data-view]").forEach(
+        (b) =>
+          (b.onclick = () => {
+            document
+              .querySelectorAll("[data-view]")
+              .forEach((x) => x.classList.remove("active"));
+            b.classList.add("active");
+            if (b.dataset.view === "top") {
+              yaw = 0;
+              pitch = Math.PI / 2;
+            } else if (b.dataset.view === "side") {
+              yaw = 0;
+              pitch = 0;
+            } else {
+              yaw = -0.8;
+              pitch = 0.55;
+            }
+            draw();
+          }),
+      );
+      $("resetView").onclick = () => {
+        yaw = -0.8;
+        pitch = 0.55;
+        scale = 65;
+        draw();
+      };
+      window.onresize = draw;
+      function animate(t) {
+        if (playing && t - lastFrame > 100) {
+          let n = frames(selected).length;
+          index += playing;
+          if (index < 0 || index >= n) {
+            index = Math.max(0, Math.min(n - 1, index));
+            playing = 0;
+          }
+          syncTimeline();
+          lastFrame = t;
+        }
+        requestAnimationFrame(animate);
+      }
+      requestAnimationFrame(animate);
+      const lidarKeys = [
+        "x_m",
+        "y_m",
+        "z_m",
+        "height_m",
+        "roll_rad",
+        "pitch_rad",
+        "yaw_rad",
+        "time_offset_s",
+      ];
+      function field(container, key, label) {
+        let l = document.createElement("label"),
+          i = document.createElement("input");
+        l.textContent = label + " ";
+        i.type = "number";
+        i.step = "any";
+        i.id = key;
+        l.append(i);
+        container.append(l);
+      }
+      for (const [k, label] of Object.entries({
+        x_m: "軸 X [m]",
+        y_m: "軸 Y [m]",
+        z_m: "車体から首振り軸の高さ [m]",
+        height_m: "軸から測距原点の高さ [m]",
+        roll_rad: "ロール [rad]",
+        pitch_rad: "ピッチ [rad]",
+        yaw_rad: "ヨー [rad]",
+        time_offset_s: "時刻補正 [s]",
+      }))
+        field($("lidarFields"), k, label);
+      for (const prefix of ["gyro_bias", "accel_bias"])
+        for (let i = 0; i < 3; i++)
+          field(
+            $("imuFields"),
+            prefix + i,
+            `${prefix === "gyro_bias" ? "ジャイロゼロ点 [rad/s]" : "加速度ゼロ点 [m/s²]"} ${"XYZ"[i]}`,
+          );
+      function fillCalibration(c) {
+        calibration = c;
+        for (const k of ["center_deg", "sign"]) $(k).value = c.servo[k];
+        for (const k of lidarKeys) $(k).value = c.lidar[k];
+        for (const k of ["gyro_bias", "accel_bias"])
+          for (let i = 0; i < 3; i++) $(k + i).value = c.imu[k][i];
+      }
+      function candidate() {
+        let c = structuredClone(calibration);
+        for (const k of ["center_deg", "sign"]) c.servo[k] = Number($(k).value);
+        for (const k of lidarKeys) c.lidar[k] = Number($(k).value);
+        for (const k of ["gyro_bias", "accel_bias"])
+          c.imu[k] = [0, 1, 2].map((i) => Number($(k + i).value));
+        return c;
+      }
+      async function loadCalibration() {
+        try {
+          let d = await request("/api/calibration");
+          fillCalibration(d.candidate || d.active);
+          text("calResult", "設定を読み込みました。");
+        } catch (e) {
+          text("calResult", "校正設定: " + e.message);
+        }
+      }
+      $("loadCalibration").onclick = loadCalibration;
+      for (const action of ["preview", "apply"])
+        $(action + "Calibration").onclick = async () => {
+          try {
+            if (!calibration) throw Error("先に設定を読み込んでください");
+            let d = await post("/api/calibration", {
+              candidate: candidate(),
+              action,
+            });
+            text(
+              "calResult",
+              action === "preview"
+                ? "候補を確認しました。適用するには候補を適用してください。"
+                : `設定を保存しました。実機への反映先と再起動手順は README を確認してください。${d.restart_required ? " 再起動が必要です。" : ""}`,
+            );
+          } catch (e) {
+            text("calResult", e.message);
+          }
+        };
+      document.querySelectorAll("[data-command]").forEach(
+        (b) =>
+          (b.onclick = async () => {
+            try {
+              let d = await post("/api/calibration/servo", {
+                command: b.dataset.command,
+              });
+              text("calResult", JSON.stringify(d));
+            } catch (e) {
+              text("calResult", e.message);
+            }
+          }),
+      );
+      $("servoZero").onclick = async () => {
+        try {
+          $("servoZero").disabled = true;
+          const result = await post("/api/calibration/servo/zero", {});
+          text("calResult", `水平位置（指令角 ${result.center_deg}°）を Arduino に保存しました。首振りを再開し、点群表示を再起動してください。`);
+        } catch (e) {
+          text("calResult", e.message);
+        } finally {
+          $("servoZero").disabled = false;
+        }
+      };
+      async function sweepSettings(action) {
+        const read = $("sweepRead");
+        const save = $("sweepSave");
+        read.disabled = save.disabled = true;
+        try {
+          const fields = action === "save" ? {
+            amplitude_deg: Number($("sweepAmplitude").value),
+            period_s: Number($("sweepPeriod").value),
+          } : {};
+          const settings = await post("/api/calibration/servo/sweep", { action, ...fields });
+          $("sweepAmplitude").max = settings.max_amplitude_deg;
+          $("sweepAmplitude").value = settings.amplitude_deg;
+          $("sweepPeriod").value = settings.period_s;
+          const status = action === "save" ? "Arduino に保存しました。" : "";
+          text("sweepResult", `${status}指令角 ${settings.min_deg}〜${settings.max_deg}°、往復 ${settings.period_s} 秒。`);
+        } catch (e) {
+          text("sweepResult", e.message);
+        } finally {
+          read.disabled = save.disabled = false;
+        }
+      }
+      $("sweepRead").onclick = () => sweepSettings("read");
+      $("sweepSave").onclick = () => sweepSettings("save");
+      async function imuAction(action, face) {
+        let buttons = ["imuMeasure", "imuVerify", "imuReset"];
+        for (const id of buttons) $(id).disabled = true;
+        document
+          .querySelectorAll("[data-face]")
+          .forEach((b) => (b.disabled = true));
+        text(
+          "imuResult",
+          action === "reset" ? "履歴を消去中…" : "新しい静止区間を計測中…",
+        );
+        try {
+          if (!calibration) throw Error("先に設定を読み込んでください");
+          if (action !== "reset")
+            await post("/api/calibration", {
+              candidate: candidate(),
+              action: "preview",
+            });
+          let payload = { action };
+          if (face) payload.face = face;
+          let d = await post("/api/calibration/imu", payload);
+          if (d.candidate) fillCalibration(d.candidate);
+          text(
+            "imuFaces",
+            "取得済み: " + (d.faces?.length ? d.faces.join("、") : "なし"),
+          );
+          let r = d.result || {},
+            parts = [];
+          for (const [key, label, unit] of [
+            ["gyro_before", "角速度 補正前", "rad/s"],
+            ["gyro_after", "角速度 補正後", "rad/s"],
+            ["accel_mean", "加速度 平均", "m/s²"],
+          ])
+            if (Array.isArray(r[key]))
+              parts.push(
+                label +
+                  " [" +
+                  unit +
+                  "] " +
+                  r[key].map((v) => Number(v).toFixed(4)).join(" / "),
+              );
+          if (Array.isArray(r.accel_mean))
+            parts.push(
+              "重力加速度の大きさ " +
+                Math.hypot(...r.accel_mean).toFixed(3) +
+                " m/s²",
+            );
+          if (r.samples != null) parts.push("標本数 " + r.samples);
+          text(
+            "imuResult",
+            parts.length
+              ? parts.join(" / ")
+              : action === "reset"
+                ? "6 姿勢の履歴を消去しました。"
+                : "計測が完了しました。候補を確認してから適用してください。",
+          );
+        } catch (e) {
+          text(
+            "imuResult",
+            e.message + "。静止状態と通信を確認して、測り直してください。",
+          );
+        } finally {
+          for (const id of buttons) $(id).disabled = false;
+          document
+            .querySelectorAll("[data-face]")
+            .forEach((b) => (b.disabled = false));
+        }
+      }
+      $("imuMeasure").onclick = () => imuAction("static");
+      $("imuVerify").onclick = () => imuAction("verify");
+      $("imuReset").onclick = () => imuAction("reset");
+      document
+        .querySelectorAll("[data-face]")
+        .forEach((b) => (b.onclick = () => imuAction("face", b.dataset.face)));
+      $("projectCalibration").onclick = async () => {
+        try {
+          if (!selected || !$("session").value)
+            throw Error("比較する記録を選択してください");
+          if (!calibration) throw Error("先に設定を読み込んでください");
+          let d = await post(
+            "/api/sessions/" +
+              encodeURIComponent($("session").value) +
+              "/project",
+            { candidate: candidate() },
+          );
+          projection = d;
+          let fmt = (v) =>
+            v == null ? "算出できません" : Number(v).toFixed(1) + " mm";
+          text(
+            "projectResult",
+            `同じ記録の壁のずれ: 保存時 ${fmt(d.baseline_error_mm)} / 候補 ${fmt(d.candidate_error_mm)}。灰: 保存時、色: 候補の移動方向。`,
+          );
+          draw();
+        } catch (e) {
+          text("projectResult", e.message);
+        }
+      };
+      loadCalibration();
+      updateState();
+      updatePreview();
+      sessions().catch(showError);
+      setInterval(updateState, 1000);
+      setInterval(updatePreview, 500);
+    </script>
+  </body>
+</html>
